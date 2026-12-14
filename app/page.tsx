@@ -1,15 +1,27 @@
 import { CloudtrailDashboard } from '@/components/cloudtrail-dashboard'
-import { analyzeCloudTrail, type AnalysisEvent, type AnalysisSummary } from '@/lib/cloudtrail-analysis'
-import { demoRecords } from '@/lib/demo-data'
+import type { AnalysisEvent, AnalysisResult, AnalysisSummary } from '@/lib/cloudtrail-analysis'
 import { createClient } from '@/lib/supabase/server'
 
+const emptyAnalysis: AnalysisResult = {
+  events: [],
+  model: {
+    algorithm: 'Variational autoencoder (Gaussian latent, linear decoder)',
+    trainingRows: 0,
+    baselineRows: 0,
+    baselineSource: 'full uploaded window',
+    epochs: 0,
+    finalLoss: 0,
+    confidence: 'Limited',
+    notes: [],
+  },
+}
+
 export default async function Page() {
-  const demoAnalysis = analyzeCloudTrail(demoRecords)
 
   try {
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return <CloudtrailDashboard initialAnalysis={demoAnalysis} />
+    if (!user) return <CloudtrailDashboard initialAnalysis={emptyAnalysis} />
 
     const { data: ingestionSources } = await supabase
       .from('cloudtrail_ingestion_sources')
@@ -27,7 +39,7 @@ export default async function Page() {
       .limit(1)
       .maybeSingle()
 
-    if (!savedAnalysis) return <CloudtrailDashboard initialAnalysis={demoAnalysis} signedIn userEmail={user.email ?? ''} initialSources={ingestionSources ?? []} />
+    if (!savedAnalysis) return <CloudtrailDashboard initialAnalysis={emptyAnalysis} signedIn userEmail={user.email ?? ''} initialSources={ingestionSources ?? []} />
 
     const pageSize = 1000
     const savedRows: Array<Record<string, unknown>> = []
@@ -88,13 +100,12 @@ export default async function Page() {
       <CloudtrailDashboard
         initialAnalysis={{ events, model }}
         initialDatasetName={String(savedAnalysis.dataset_name)}
-        initialIsDemo={false}
         signedIn
         userEmail={user.email ?? ''}
         initialSources={ingestionSources ?? []}
       />
     )
   } catch {
-    return <CloudtrailDashboard initialAnalysis={demoAnalysis} />
+    return <CloudtrailDashboard initialAnalysis={emptyAnalysis} />
   }
 }
