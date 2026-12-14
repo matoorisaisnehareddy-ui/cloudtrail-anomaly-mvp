@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from 'react'
 import type { AnalysisEvent, AnalysisResult, CloudTrailRecord } from '@/lib/cloudtrail-analysis'
+import { LiveIngestionPanel } from '@/components/live-ingestion-panel'
 import {
   Activity,
   AlertOctagon,
@@ -157,6 +158,7 @@ export function CloudtrailDashboard({ initialAnalysis }: { initialAnalysis: Anal
           <a className="nav-item" href="#events"><Activity size={17} /><span>Event explorer</span><span className="nav-count">{events.length}</span></a>
           <a className="nav-item" href="#alerts"><Bell size={17} /><span>Alerts</span>{counts.high > 0 && <span className="nav-count nav-alert-count">{counts.high}</span>}</a>
           <a className="nav-item" href="#model"><Layers3 size={17} /><span>Detection model</span></a>
+          <a className="nav-item" href="#live-ingestion"><Cloud size={17} /><span>Live ingestion</span><span className="nav-count">Setup</span></a>
         </nav>
         <div className="sidebar-bottom">
           <div className="data-source"><div className="source-icon"><Cloud size={16} /></div><div><strong>CloudTrail</strong><span>{isDemo ? 'Sample data' : 'File analyzed'}</span></div><span className="source-status source-offline" /></div>
@@ -203,6 +205,8 @@ export function CloudtrailDashboard({ initialAnalysis }: { initialAnalysis: Anal
               })}
             </ul>
           </section>}
+
+          <LiveIngestionPanel />
 
           <section className="metrics-grid" aria-label="Analysis summary">
             <article className="metric-card"><div className="metric-top"><span>Events analyzed</span><span className="metric-icon metric-icon-neutral"><Activity size={16} /></span></div><div className="metric-value">{numberFormat.format(events.length)}</div><div className="metric-foot"><span className="metric-dot dot-teal" />{isDemo ? 'Illustrative sample data' : 'From current upload'}<span className="metric-tail">events</span></div></article>
