@@ -184,6 +184,32 @@ h1 { margin: 7px 0 3px; font-size: clamp(25px, 2.3vw, 31px); line-height: 1.25; 
 .alert-review:disabled { color: #398369; border-color: #d4e8e0; background: #edf7f3; cursor: default; }
 .ingestion-panel { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(230px, .8fr); gap: 18px; padding: 17px; margin-bottom: 16px; background: #fff; border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 1px 2px #223a4a04; }
 .ingestion-main { min-width: 0; }
+.ingestion-status-live { color: #28735e; background: #e9f5f0; }
+.ingestion-form { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 9px; margin: 14px 0; }
+.ingestion-form label { display: flex; flex-direction: column; gap: 5px; min-width: 150px; color: #647986; font-size: 9px; font-weight: 650; }
+.ingestion-form input { width: 100%; min-height: 34px; padding: 0 9px; border: 1px solid #dce5e9; border-radius: 6px; color: #344c5b; background: #fff; font: inherit; font-size: 10px; }
+.ingestion-form input:focus { outline: 2px solid #63a99e; outline-offset: 1px; }
+.ingestion-form .button { min-height: 34px; padding: 0 12px; font-size: 9px; }
+.ingestion-form .button:disabled { opacity: .55; cursor: not-allowed; }
+.ingestion-credentials { display: flex; flex-direction: column; gap: 8px; padding: 11px; border: 1px solid #cfe4df; border-radius: 7px; background: #f5faf8; }
+.ingestion-credentials-heading { display: flex; align-items: center; gap: 7px; color: #28735e; font-size: 10px; }
+.ingestion-credentials label { display: flex; flex-direction: column; gap: 4px; color: #647986; font-size: 9px; font-weight: 650; }
+.ingestion-copy-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ingestion-copy-row code { flex: 1; min-width: 0; overflow: auto; padding: 7px; border: 1px solid #e1e9e8; border-radius: 5px; color: #344c5b; background: #fff; font-family: var(--font-geist-mono), monospace; font-size: 9px; white-space: nowrap; }
+.ingestion-copy-row button { display: grid; width: 30px; height: 30px; flex: 0 0 auto; place-items: center; border: 1px solid #dce5e9; border-radius: 5px; color: #28735e; background: #fff; cursor: pointer; }
+.ingestion-credentials p { margin: 0; color: #7a8b94; font-size: 9px; line-height: 1.5; }
+.ingestion-source-list { display: flex; flex-direction: column; margin-top: 10px; border-top: 1px solid #edf1f3; }
+.ingestion-source-row { display: flex; align-items: center; gap: 9px; min-width: 0; padding: 9px 0; border-bottom: 1px solid #edf1f3; }
+.ingestion-source-indicator { display: grid; width: 28px; height: 28px; flex: 0 0 auto; place-items: center; border-radius: 6px; color: #28735e; background: #e9f5f0; }
+.ingestion-source-copy { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 2px; }
+.ingestion-source-copy strong { overflow: hidden; color: #3d5664; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.ingestion-source-copy span { color: #82919b; font-size: 8px; }
+.ingestion-revoke { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 7px; border: 1px solid #e7d8d8; border-radius: 5px; color: #a5464d; background: #fff; font-size: 8px; cursor: pointer; }
+.ingestion-side code { padding: 1px 3px; border-radius: 3px; color: #48616e; background: #eef3f5; font-family: var(--font-geist-mono), monospace; font-size: 8px; }
+.ingestion-pattern { display: flex; align-items: flex-start; gap: 7px; margin: 9px 0; }
+.ingestion-pattern code { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; padding: 7px; line-height: 1.5; }
+.ingestion-pattern button { display: inline-flex; align-items: center; gap: 4px; min-height: 26px; padding: 0 7px; border: 1px solid #dce5e9; border-radius: 5px; color: #48616e; background: #fff; font-size: 8px; cursor: pointer; white-space: nowrap; }
+@media (max-width: 640px) { .ingestion-form { align-items: stretch; flex-direction: column; } .ingestion-form label { min-width: 0; } .ingestion-source-row { flex-wrap: wrap; } .ingestion-pattern { flex-direction: column; } }
 .ingestion-header { display: flex; align-items: center; gap: 11px; }
 .ingestion-mark { width: 36px; height: 36px; display: grid; place-items: center; flex: 0 0 auto; color: var(--teal); background: #e7f4f1; border-radius: 8px; }
 .ingestion-title-wrap { min-width: 0; flex: 1; }

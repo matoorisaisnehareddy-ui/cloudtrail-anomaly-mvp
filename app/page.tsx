@@ -11,6 +11,14 @@ export default async function Page() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return <CloudtrailDashboard initialAnalysis={demoAnalysis} />
 
+    const { data: ingestionSources } = await supabase
+      .from('cloudtrail_ingestion_sources')
+      .select('id, aws_account_id, aws_region, enabled, last_received_at, created_at')
+      .eq('user_id', user.id)
+      .eq('enabled', true)
+      .order('created_at', { ascending: false })
+      .limit(5)
+
     const { data: savedAnalysis } = await supabase
       .from('cloudtrail_analyses')
       .select('id, dataset_name, model, record_count')
@@ -19,21 +27,44 @@ export default async function Page() {
       .limit(1)
       .maybeSingle()
 
-    if (!savedAnalysis) return <CloudtrailDashboard initialAnalysis={demoAnalysis} signedIn userEmail={user.email ?? ''} />
+    if (!savedAnalysis) return <CloudtrailDashboard initialAnalysis={demoAnalysis} signedIn userEmail={user.email ?? ''} initialSources={ingestionSources ?? []} />
 
     const pageSize = 1000
     const savedRows: Array<Record<string, unknown>> = []
-    for (let start = 0; start < savedAnalysis.record_count; start += pageSize) {
+    const isLiveAnalysis = savedAnalysis.dataset_name === 'AWS EventBridge live events'
+
+    if (isLiveAnalysis) {
+      const { data: liveAnalyses, error: liveAnalysisError } = await supabase
+        .from('cloudtrail_analyses')
+        .select('id')
+        .eq('user_id', user.id)
+        .eq('dataset_name', 'AWS EventBridge live events')
+        .order('created_at', { ascending: false })
+        .limit(250)
+      if (liveAnalysisError || !liveAnalyses?.length) throw liveAnalysisError ?? new Error('Could not load live analyses.')
+
       const { data, error } = await supabase
         .from('cloudtrail_events')
         .select('dedupe_key, event_time, actor, event_name, service, source_ip, region, score, anomaly_score, reconstruction_error, risk, reasons, raw')
-        .eq('analysis_id', savedAnalysis.id)
+        .in('analysis_id', liveAnalyses.map((analysis) => analysis.id))
         .eq('user_id', user.id)
-        .order('score', { ascending: false })
-        .range(start, start + pageSize - 1)
-      if (error || !data) throw error ?? new Error('Could not load saved events.')
+        .order('event_time', { ascending: false })
+        .limit(pageSize)
+      if (error || !data) throw error ?? new Error('Could not load live events.')
       savedRows.push(...data)
-      if (data.length < pageSize) break
+    } else {
+      for (let start = 0; start < savedAnalysis.record_count; start += pageSize) {
+        const { data, error } = await supabase
+          .from('cloudtrail_events')
+          .select('dedupe_key, event_time, actor, event_name, service, source_ip, region, score, anomaly_score, reconstruction_error, risk, reasons, raw')
+          .eq('analysis_id', savedAnalysis.id)
+          .eq('user_id', user.id)
+          .order('score', { ascending: false })
+          .range(start, start + pageSize - 1)
+        if (error || !data) throw error ?? new Error('Could not load saved events.')
+        savedRows.push(...data)
+        if (data.length < pageSize) break
+      }
     }
 
     const model = savedAnalysis.model as AnalysisSummary
@@ -60,6 +91,7 @@ export default async function Page() {
         initialIsDemo={false}
         signedIn
         userEmail={user.email ?? ''}
+        initialSources={ingestionSources ?? []}
       />
     )
   } catch {

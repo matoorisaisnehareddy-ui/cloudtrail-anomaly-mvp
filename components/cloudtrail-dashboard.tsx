@@ -44,12 +44,14 @@ export function CloudtrailDashboard({
   initialIsDemo = true,
   signedIn = false,
   userEmail = '',
+  initialSources = [],
 }: {
   initialAnalysis: AnalysisResult
   initialDatasetName?: string
   initialIsDemo?: boolean
   signedIn?: boolean
   userEmail?: string
+  initialSources?: Array<{ id: string; aws_account_id: string; aws_region: string; enabled: boolean; last_received_at: string | null; created_at: string }>
 }) {
   const [events, setEvents] = useState<AnalysisEvent[]>(initialAnalysis.events)
   const [model, setModel] = useState(initialAnalysis.model)
@@ -220,7 +222,7 @@ export function CloudtrailDashboard({
             </ul>
           </section>}
 
-          <LiveIngestionPanel />
+          <LiveIngestionPanel signedIn={signedIn} initialSources={initialSources} />
 
           <section className="metrics-grid" aria-label="Analysis summary">
             <article className="metric-card"><div className="metric-top"><span>Events analyzed</span><span className="metric-icon metric-icon-neutral"><Activity size={16} /></span></div><div className="metric-value">{numberFormat.format(events.length)}</div><div className="metric-foot"><span className="metric-dot dot-teal" />{isDemo ? 'Illustrative sample data' : 'From current upload'}<span className="metric-tail">events</span></div></article>
