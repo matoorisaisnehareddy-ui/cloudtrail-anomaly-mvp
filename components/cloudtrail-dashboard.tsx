@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useRef, useState } from 'react'
+import type { AnalysisEvent, AnalysisResult, CloudTrailRecord } from '@/lib/cloudtrail-analysis'
 import {
   Activity,
   AlertOctagon,
@@ -27,118 +28,21 @@ import {
   X,
 } from 'lucide-react'
 
-type EventRecord = {
-  id: string
-  time: string
-  actor: string
-  event: string
-  service: string
-  sourceIp: string
-  region: string
-  score: number
-  risk: 'Low' | 'Medium' | 'High'
-  reasons: string[]
-  raw: Record<string, unknown>
-}
+type EventRecord = AnalysisEvent
 
-type CloudTrailRecord = {
-  eventTime?: string
-  eventName?: string
-  eventSource?: string
-  awsRegion?: string
-  sourceIPAddress?: string
-  userIdentity?: { userName?: string; principalId?: string; arn?: string; type?: string }
-  errorCode?: string
-  errorMessage?: string
-  requestParameters?: Record<string, unknown>
-  [key: string]: unknown
-}
-
-const demoRecords: CloudTrailRecord[] = [
-  { eventTime: '2025-02-14T09:42:16Z', eventName: 'ConsoleLogin', eventSource: 'signin.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '203.0.113.42', userIdentity: { userName: 'j.chen', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/j.chen' } },
-  { eventTime: '2025-02-14T09:18:03Z', eventName: 'GetObject', eventSource: 's3.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '198.51.100.27', userIdentity: { userName: 'm.patel', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/m.patel' }, requestParameters: { bucketName: 'finance-archive' } },
-  { eventTime: '2025-02-14T03:12:48Z', eventName: 'PutBucketPolicy', eventSource: 's3.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '198.51.100.27', userIdentity: { userName: 'm.patel', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/m.patel' }, requestParameters: { bucketName: 'finance-archive', policy: 'public-read' } },
-  { eventTime: '2025-02-14T08:57:11Z', eventName: 'AssumeRole', eventSource: 'sts.amazonaws.com', awsRegion: 'us-west-2', sourceIPAddress: '192.0.2.86', userIdentity: { userName: 'svc-deploy', type: 'AssumedRole', arn: 'arn:aws:sts::123456789012:assumed-role/deploy/svc-deploy' } },
-  { eventTime: '2025-02-14T08:44:29Z', eventName: 'DescribeInstances', eventSource: 'ec2.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '203.0.113.42', userIdentity: { userName: 'j.chen', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/j.chen' } },
-  { eventTime: '2025-02-14T08:19:02Z', eventName: 'ConsoleLogin', eventSource: 'signin.amazonaws.com', awsRegion: 'eu-west-1', sourceIPAddress: '192.0.2.204', userIdentity: { userName: 'a.robinson', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/a.robinson' }, errorCode: 'Failed authentication' },
-  { eventTime: '2025-02-14T07:56:33Z', eventName: 'CreateAccessKey', eventSource: 'iam.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '198.51.100.27', userIdentity: { userName: 'm.patel', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/m.patel' } },
-  { eventTime: '2025-02-14T07:35:18Z', eventName: 'ListBuckets', eventSource: 's3.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '203.0.113.42', userIdentity: { userName: 'j.chen', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/j.chen' } },
-  { eventTime: '2025-02-14T06:58:44Z', eventName: 'DeleteTrail', eventSource: 'cloudtrail.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '198.51.100.27', userIdentity: { userName: 'm.patel', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/m.patel' } },
-  { eventTime: '2025-02-14T06:22:10Z', eventName: 'GetCallerIdentity', eventSource: 'sts.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '203.0.113.42', userIdentity: { userName: 'j.chen', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/j.chen' } },
-  { eventTime: '2025-02-14T05:49:37Z', eventName: 'PutRolePolicy', eventSource: 'iam.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '198.51.100.27', userIdentity: { userName: 'm.patel', type: 'IAMUser', arn: 'arn:aws:iam::123456789012:user/m.patel' }, requestParameters: { policyName: 'temporary-admin' } },
-  { eventTime: '2025-02-14T05:15:06Z', eventName: 'GetSecretValue', eventSource: 'secretsmanager.amazonaws.com', awsRegion: 'us-east-1', sourceIPAddress: '192.0.2.86', userIdentity: { userName: 'svc-deploy', type: 'AssumedRole', arn: 'arn:aws:sts::123456789012:assumed-role/deploy/svc-deploy' } },
-]
-
-const sensitiveEvents = /DeleteTrail|StopLogging|PutBucketPolicy|PutRolePolicy|CreateAccessKey|CreateLoginProfile|Attach.*Policy|Put.*Policy|GetSecretValue|Decrypt|Delete.*|UpdateAssumeRolePolicy/i
-const usualEvents = new Set(['ConsoleLogin', 'GetObject', 'ListBuckets', 'DescribeInstances', 'GetCallerIdentity', 'AssumeRole', 'ListRoles', 'ListUsers', 'GetSessionToken'])
-
-function normalize(records: CloudTrailRecord[]): EventRecord[] {
-  const valid = records.filter((record) => record && typeof record === 'object' && typeof record.eventName === 'string')
-  const actorEventCounts = new Map<string, Map<string, number>>()
-  for (const record of valid) {
-    const actor = record.userIdentity?.userName || record.userIdentity?.principalId || record.userIdentity?.arn || 'Unknown principal'
-    const counts = actorEventCounts.get(actor) ?? new Map<string, number>()
-    counts.set(record.eventName!, (counts.get(record.eventName!) ?? 0) + 1)
-    actorEventCounts.set(actor, counts)
-  }
-
-  return valid.map((record, index) => {
-    const actor = record.userIdentity?.userName || record.userIdentity?.principalId || record.userIdentity?.arn || 'Unknown principal'
-    const timestamp = record.eventTime ? new Date(record.eventTime) : new Date()
-    const hour = Number.isNaN(timestamp.getTime()) ? 12 : timestamp.getUTCHours()
-    const isOffHours = hour < 6 || hour >= 22
-    const eventCount = actorEventCounts.get(actor)?.get(record.eventName!) ?? 0
-    const reasons: string[] = []
-    let score = 8
-    if (sensitiveEvents.test(record.eventName!)) {
-      score += 47
-      reasons.push('Sensitive or privileged API action')
-    }
-    if (record.errorCode) {
-      score += 24
-      reasons.push('API request returned an error')
-    }
-    if (isOffHours) {
-      score += 22
-      reasons.push('Activity occurred outside core hours (UTC)')
-    }
-    if (!usualEvents.has(record.eventName!)) {
-      score += 16
-      reasons.push('Uncommon event type in this baseline')
-    }
-    if (eventCount === 1 && valid.length > 2) {
-      score += 9
-      reasons.push('Single occurrence for this principal in the uploaded window')
-    }
-    score = Math.min(score, 100)
-    const risk: EventRecord['risk'] = score >= 65 ? 'High' : score >= 35 ? 'Medium' : 'Low'
-    return {
-      id: `${timestamp.toISOString()}-${index}`,
-      time: Number.isNaN(timestamp.getTime()) ? 'Unknown time' : timestamp.toISOString(),
-      actor,
-      event: record.eventName!,
-      service: record.eventSource?.replace('.amazonaws.com', '') || 'aws',
-      sourceIp: record.sourceIPAddress || 'Unavailable',
-      region: record.awsRegion || 'Unknown region',
-      score,
-      risk,
-      reasons: reasons.length ? reasons : ['No high-signal indicators observed'],
-      raw: record as Record<string, unknown>,
-    }
-  }).sort((a, b) => b.score - a.score || b.time.localeCompare(a.time))
-}
-
-const demoEvents = normalize(demoRecords)
 const numberFormat = new Intl.NumberFormat('en-US')
 
 function RiskPill({ risk }: { risk: EventRecord['risk'] }) {
   return <span className={`risk-pill risk-${risk.toLowerCase()}`}><span />{risk}</span>
 }
 
-export function CloudtrailDashboard() {
-  const [events, setEvents] = useState(demoEvents)
+export function CloudtrailDashboard({ initialAnalysis }: { initialAnalysis: AnalysisResult }) {
+  const [events, setEvents] = useState<AnalysisEvent[]>(initialAnalysis.events)
+  const [model, setModel] = useState(initialAnalysis.model)
   const [datasetName, setDatasetName] = useState('Illustrative CloudTrail dataset')
   const [isDemo, setIsDemo] = useState(true)
+  const [isAnalyzing, setIsAnalyzing] = useState(false)
+  const [reviewedAlerts, setReviewedAlerts] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [riskFilter, setRiskFilter] = useState('All risk levels')
   const [selected, setSelected] = useState<EventRecord | null>(null)
@@ -151,6 +55,8 @@ export function CloudtrailDashboard() {
     medium: events.filter((event) => event.risk === 'Medium').length,
     low: events.filter((event) => event.risk === 'Low').length,
   }), [events])
+  const highRiskEvents = useMemo(() => events.filter((event) => event.risk === 'High'), [events])
+  const openAlerts = highRiskEvents.filter((event) => !reviewedAlerts.includes(event.id))
   const filteredEvents = useMemo(() => events.filter((event) => {
     const matchesSearch = `${event.actor} ${event.event} ${event.sourceIp} ${event.service}`.toLowerCase().includes(query.toLowerCase())
     return matchesSearch && (riskFilter === 'All risk levels' || event.risk === riskFilter)
@@ -162,30 +68,66 @@ export function CloudtrailDashboard() {
       setNotice('File is larger than 5 MB. Split the log and upload smaller files.')
       return
     }
+    setIsAnalyzing(true)
+    setNotice('')
     try {
       const text = await file.text()
       let records: CloudTrailRecord[]
       if (file.name.toLowerCase().endsWith('.jsonl') || file.name.toLowerCase().endsWith('.ndjson')) {
-        records = text.split(/\r?\n/).filter(Boolean).map((line) => JSON.parse(line))
+        records = text.split(/\r?\n/).filter((line) => line.trim().length > 0).map((line) => JSON.parse(line))
       } else {
         const parsed = JSON.parse(text)
-        records = Array.isArray(parsed) ? parsed : Array.isArray(parsed.Records) ? parsed.Records : []
+        records = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.Records) ? parsed.Records : Array.isArray(parsed?.records) ? parsed.records : []
       }
       if (!records.length) throw new Error('No CloudTrail Records found')
-      if (records.length > 10000) throw new Error('This demo accepts up to 10,000 events per file')
-      const analyzed = normalize(records)
-      if (!analyzed.length) throw new Error('No valid events with eventName were found')
-      setEvents(analyzed)
+      if (records.length > 10000) throw new Error('This MVP accepts up to 10,000 events per file')
+      const response = await fetch('/api/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ records }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'Could not analyze this file')
+      const analysis = result as AnalysisResult
+      setEvents(analysis.events)
+      setModel(analysis.model)
       setDatasetName(file.name)
       setIsDemo(false)
+      setReviewedAlerts([])
       setSelected(null)
-      setNotice(`Analyzed ${numberFormat.format(analyzed.length)} events from ${file.name}`)
-      window.setTimeout(() => setNotice(''), 5000)
+      setNotice(`Trained the VAE on ${numberFormat.format(analysis.model.trainingRows)} baseline events and analyzed ${numberFormat.format(analysis.events.length)} records from ${file.name}.`)
+      window.setTimeout(() => setNotice(''), 7000)
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not parse this file')
     } finally {
+      setIsAnalyzing(false)
       if (fileRef.current) fileRef.current.value = ''
     }
+  }
+
+  function exportElkAlerts() {
+    const alertRows = highRiskEvents.map((event) => ({
+      '@timestamp': event.time,
+      event: { action: event.event, provider: event.service },
+      user: { name: event.actor },
+      source: { ip: event.sourceIp },
+      cloud: { region: event.region, provider: 'aws' },
+      cloudtrail: event.raw,
+      anomaly: { risk: event.risk.toLowerCase(), score: event.score, vaeScore: event.anomalyScore, reconstructionError: event.reconstructionError, reasons: event.reasons },
+      dataset: datasetName,
+    }))
+    const content = alertRows.map((row) => JSON.stringify(row)).join('\n')
+    const url = URL.createObjectURL(new Blob([content], { type: 'application/x-ndjson;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'cloudtrail-high-risk-alerts.ndjson'
+    link.click()
+    URL.revokeObjectURL(url)
+    setNotice(`${alertRows.length} high-risk alert${alertRows.length === 1 ? '' : 's'} exported as Elasticsearch-compatible NDJSON.`)
+  }
+
+  function markAlertReviewed(id: string) {
+    setReviewedAlerts((current) => current.includes(id) ? current : [...current, id])
   }
 
   function exportCsv() {
@@ -217,7 +159,7 @@ export function CloudtrailDashboard() {
           <a className="nav-item" href="#model"><Layers3 size={17} /><span>Detection model</span></a>
         </nav>
         <div className="sidebar-bottom">
-          <div className="data-source"><div className="source-icon"><Cloud size={16} /></div><div><strong>CloudTrail</strong><span>{isDemo ? 'Sample data' : 'File analyzed'}</span></div><span className="source-status" /></div>
+          <div className="data-source"><div className="source-icon"><Cloud size={16} /></div><div><strong>CloudTrail</strong><span>{isDemo ? 'Sample data' : 'File analyzed'}</span></div><span className="source-status source-offline" /></div>
           <div className="sidebar-foot"><span><span className={`online-dot ${counts.high ? 'status-alert' : ''}`} /> {counts.high ? 'Triage required' : 'All systems normal'}</span><CircleHelp size={15} /></div>
           <div className="profile"><div className="profile-avatar">SA</div><div><strong>Security analyst</strong><span>Analyst workspace</span></div><MoreHorizontal size={17} /></div>
         </div>
@@ -226,13 +168,13 @@ export function CloudtrailDashboard() {
       <main className="main-content" id="overview">
         <header className="topbar">
           <div className="breadcrumbs"><span>Security</span><ChevronRight size={14} /><strong>Overview</strong></div>
-          <div className="top-actions"><div className="live-state"><span className="online-dot" /> Analysis ready</div><button className="icon-button" aria-label="Notifications"><Bell size={17} />{counts.high > 0 && <i />}</button><div className="top-avatar">SA</div></div>
+          <div className="top-actions"><div className="live-state"><span className="online-dot" /> {isAnalyzing ? 'Training VAE' : 'VAE baseline ready'}</div><a className="icon-button" href="#alerts" aria-label="Open alert queue"><Bell size={17} />{counts.high > 0 && <i />}</a><div className="top-avatar">SA</div></div>
         </header>
 
         <div className="page-wrap">
           <section className="page-heading">
             <div><div className="eyebrow"><span className="eyebrow-dot" /> CLOUD SECURITY / DETECTION</div><h1>Threat overview</h1><p>Find unusual behavior across your AWS CloudTrail activity.</p></div>
-            <div className="heading-actions"><button className="button button-secondary" onClick={exportCsv}><ArrowDownToLine size={16} /> Export report</button><button className="button button-primary" onClick={() => fileRef.current?.click()}><Upload size={16} /> Analyze logs</button><input ref={fileRef} type="file" accept=".json,.jsonl,.ndjson,application/json" hidden onChange={(event) => importFile(event.target.files?.[0])} /></div>
+            <div className="heading-actions"><button className="button button-secondary" onClick={exportCsv}><ArrowDownToLine size={16} /> Export report</button><button className="button button-primary" onClick={() => fileRef.current?.click()} disabled={isAnalyzing} aria-busy={isAnalyzing}><Upload size={16} /> {isAnalyzing ? 'Training VAE…' : 'Analyze logs'}</button><input ref={fileRef} type="file" accept=".json,.jsonl,.ndjson,application/json" hidden disabled={isAnalyzing} onChange={(event) => importFile(event.target.files?.[0])} /></div>
           </section>
 
           {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
@@ -240,8 +182,27 @@ export function CloudtrailDashboard() {
           <section className="alert-banner" id="alerts" aria-live="polite">
             <div className="banner-icon"><ShieldAlert size={19} /></div>
             <div className="banner-copy"><strong>{counts.high ? `${counts.high} high-risk ${counts.high === 1 ? 'event' : 'events'} need${counts.high === 1 ? 's' : ''} review` : 'No high-risk activity detected'}</strong><span>{counts.high ? 'Prioritize investigation of privileged actions and unusual access.' : 'No high-severity indicators were found in this analysis window.'}</span></div>
-            <a className="banner-link" href="#events">Review events <ArrowUpRight size={15} /></a>
+            <div className="banner-actions">
+              {counts.high > 0 && <button className="button button-secondary button-small" onClick={exportElkAlerts}><ArrowDownToLine size={14} /> Export alerts</button>}
+              <a className="banner-link" href="#events">Review events <ArrowUpRight size={15} /></a>
+            </div>
           </section>
+
+          {highRiskEvents.length > 0 && <section className="alert-feed" aria-label="High-risk alert queue">
+            <div className="alert-feed-heading"><div><div className="events-title"><h2>High-risk alert queue</h2><span className="table-count">{openAlerts.length} open</span></div><p>Generated from this analysis · review before treating as confirmed incidents.</p></div><span className="alert-feed-source">In-app alerts</span></div>
+            <ul className="alert-feed-list">
+              {highRiskEvents.slice(0, 4).map((event) => {
+                const reviewed = reviewedAlerts.includes(event.id)
+                return <li className="alert-feed-row" key={event.id}>
+                  <span className="alert-feed-icon"><ShieldAlert size={16} /></span>
+                  <div className="alert-feed-event"><strong>{event.event}</strong><span>{event.actor} · {formatTime(event.time)} UTC</span></div>
+                  <RiskPill risk={event.risk} />
+                  <button className="alert-investigate" onClick={() => setSelected(event)}>Investigate</button>
+                  <button className="alert-review" disabled={reviewed} onClick={() => markAlertReviewed(event.id)}>{reviewed ? 'Reviewed' : 'Mark reviewed'}</button>
+                </li>
+              })}
+            </ul>
+          </section>}
 
           <section className="metrics-grid" aria-label="Analysis summary">
             <article className="metric-card"><div className="metric-top"><span>Events analyzed</span><span className="metric-icon metric-icon-neutral"><Activity size={16} /></span></div><div className="metric-value">{numberFormat.format(events.length)}</div><div className="metric-foot"><span className="metric-dot dot-teal" />{isDemo ? 'Illustrative sample data' : 'From current upload'}<span className="metric-tail">events</span></div></article>
@@ -265,10 +226,12 @@ export function CloudtrailDashboard() {
             </article>
 
             <article className="panel model-panel" id="model">
-              <div className="panel-heading"><div><h2>Detection model</h2><p>Behavioral baseline · heuristic v0.1</p></div><span className="model-status"><span className="online-dot" /> Ready</span></div>
-              <div className="model-detail"><div className="model-glyph"><Layers3 size={18} /></div><div><strong>Event risk scorer</strong><span>Current session · {isDemo ? 'sample dataset' : 'uploaded file'}</span></div></div>
-              <div className="model-bar"><span>Events processed</span><strong>{numberFormat.format(events.length)}</strong></div>
-              <button className="text-action" onClick={() => setNotice('The MVP scores sensitive actions, off-hours activity, API errors, and event rarity in the uploaded window.')}>How scoring works <ArrowUpRight size={14} /></button>
+              <div className="panel-heading"><div><h2>Detection model</h2><p>Unsupervised behavioral baseline · VAE + risk signals</p></div><span className={`model-status ${model.confidence === 'Limited' ? 'model-status-limited' : ''}`}><span className="online-dot" /> {model.confidence} baseline</span></div>
+              <div className="model-detail"><div className="model-glyph"><Layers3 size={18} /></div><div><strong>Variational autoencoder</strong><span>{model.baselineRows} baseline events · {model.baselineSource}</span></div></div>
+              <div className="model-bar"><span>Training objective · {model.epochs} epochs</span><strong>{model.finalLoss.toFixed(4)}</strong></div>
+              <div className="model-bar"><span>Events scored</span><strong>{numberFormat.format(events.length)}</strong></div>
+              {model.notes[0] && <p className="model-note">{model.notes[0]}</p>}
+              <button className="text-action" onClick={() => setNotice(model.notes.join(' '))}>How scoring works <ArrowUpRight size={14} /></button>
             </article>
           </section>
 
@@ -276,7 +239,7 @@ export function CloudtrailDashboard() {
             <div className="events-heading"><div><div className="events-title"><h2>Suspicious activity</h2><span className="table-count">{filteredEvents.length}</span></div><p>Review and triage events flagged by the behavioral baseline.</p></div><button className="button button-secondary button-small" onClick={exportCsv}><ArrowDownToLine size={15} /> Export</button></div>
             <div className="table-toolbar"><div className="search-box"><Search size={16} /><input aria-label="Search events" placeholder="Search users, events, IPs..." value={query} onChange={(event) => setQuery(event.target.value)} /></div><label className="filter-select"><Filter size={15} /><select aria-label="Filter by risk" value={riskFilter} onChange={(event) => setRiskFilter(event.target.value)}><option>All risk levels</option><option>High</option><option>Medium</option><option>Low</option></select><ChevronDown size={14} /></label><button className="filter-button" onClick={() => { setQuery(''); setRiskFilter('All risk levels') }} aria-label="Reset filters"><SlidersHorizontal size={16} /></button></div>
             <div className="table-scroll"><table><thead><tr><th>EVENT / PRINCIPAL</th><th>TIME (UTC)</th><th>SOURCE IP</th><th>RISK SCORE</th><th>RISK</th><th aria-label="Details" /></tr></thead><tbody>
-              {filteredEvents.map((event) => <tr key={event.id} className={event.risk === 'High' ? 'row-high' : ''} onClick={() => setSelected(event)} tabIndex={0} onKeyDown={(keyEvent) => { if (keyEvent.key === 'Enter') setSelected(event) }}>
+              {filteredEvents.map((event) => <tr key={event.id} className={event.risk === 'High' ? 'row-high' : ''} onClick={() => setSelected(event)} tabIndex={0} onKeyDown={(keyEvent) => { if (keyEvent.key === 'Enter' || keyEvent.key === ' ') { keyEvent.preventDefault(); setSelected(event) } }}>
                 <td><div className="event-cell"><span className={`event-symbol ${event.risk === 'High' ? 'event-symbol-high' : event.risk === 'Medium' ? 'event-symbol-medium' : ''}`}>{event.risk === 'High' ? <ShieldAlert size={16} /> : <Database size={16} />}</span><span><strong>{event.event}</strong><small>{event.actor} <span>·</span> {event.service}</small></span></div></td>
                 <td className="time-cell">{formatTime(event.time)}</td><td className="ip-cell">{event.sourceIp}</td><td><div className="score-cell"><div className="score-track"><span className={`score-fill score-${event.risk.toLowerCase()}`} style={{ width: `${event.score}%` }} /></div><span>{event.score}</span></div></td><td><RiskPill risk={event.risk} /></td><td><ChevronRight size={16} className="row-chevron" /></td>
               </tr>)}
@@ -285,13 +248,13 @@ export function CloudtrailDashboard() {
             <div className="table-footer"><span>Showing {filteredEvents.length} of {events.length} analyzed events</span><span className="dataset-label"><FileJson2 size={14} /> {datasetName}</span></div>
           </section>
 
-          <div className="page-foot"><span><ShieldCheck size={15} /> CloudTrail Anomaly Monitor <span className="foot-version">MVP 0.1</span></span><span>{isDemo ? 'Demo values are illustrative only' : 'Analysis is temporary and stored only in this browser session'}</span></div>
+          <div className="page-foot"><span><ShieldCheck size={15} /> CloudTrail Anomaly Monitor <span className="foot-version">MVP 0.1</span></span><span>{isDemo ? 'Synthetic sample records · no live AWS or ELK connection' : 'No persistence: uploaded records are analyzed in memory and not saved'}</span></div>
         </div>
       </main>
 
       {isDragging && <div className="drop-overlay" onDragOver={(event) => event.preventDefault()} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); void importFile(event.dataTransfer.files[0]) }}><div><Upload size={24} /><strong>Drop a CloudTrail log file</strong><span>JSON or JSONL · up to 5 MB</span></div></div>}
 
-      {selected && <div className="detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}><aside className="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="detail-title"><div className="drawer-header"><div><span className="eyebrow">EVENT INVESTIGATION</span><h2 id="detail-title">{selected.event}</h2></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Close event details"><X size={17} /></button></div><RiskPill risk={selected.risk} /><div className="drawer-score"><span>Risk score</span><strong>{selected.score}<small>/100</small></strong><div className="score-track"><span className={`score-fill score-${selected.risk.toLowerCase()}`} style={{ width: `${selected.score}%` }} /></div></div><div className="drawer-section"><h3>Why this was flagged</h3><ul>{selected.reasons.map((reason) => <li key={reason}><span className="reason-bullet" />{reason}</li>)}</ul></div><div className="drawer-section"><h3>Event context</h3><dl><div><dt>Principal</dt><dd>{selected.actor}</dd></div><div><dt>Time (UTC)</dt><dd>{formatTime(selected.time)}</dd></div><div><dt>Source IP</dt><dd>{selected.sourceIp}</dd></div><div><dt>Region</dt><dd>{selected.region}</dd></div><div><dt>Service</dt><dd>{selected.service}</dd></div></dl></div><div className="drawer-section raw-section"><h3>CloudTrail record</h3><pre>{JSON.stringify(selected.raw, null, 2)}</pre></div></aside></div>}
+      {selected && <div className="detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}><aside className="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="detail-title"><div className="drawer-header"><div><span className="eyebrow">EVENT INVESTIGATION</span><h2 id="detail-title">{selected.event}</h2></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Close event details"><X size={17} /></button></div><RiskPill risk={selected.risk} /><div className="drawer-score"><span>Combined risk score</span><strong>{selected.score}<small>/100</small></strong><div className="score-track"><span className={`score-fill score-${selected.risk.toLowerCase()}`} style={{ width: `${selected.score}%` }} /></div><span className="drawer-score-detail">VAE anomaly contribution</span><strong className="drawer-score-secondary">{selected.anomalyScore}<small>/70</small></strong><span className="drawer-score-detail">Reconstruction error</span><strong className="drawer-score-secondary">{selected.reconstructionError.toFixed(4)}</strong></div><div className="drawer-section"><h3>Why this was flagged</h3><ul>{selected.reasons.map((reason) => <li key={reason}><span className="reason-bullet" />{reason}</li>)}</ul></div><div className="drawer-section"><h3>Event context</h3><dl><div><dt>Principal</dt><dd>{selected.actor}</dd></div><div><dt>Time (UTC)</dt><dd>{formatTime(selected.time)}</dd></div><div><dt>Source IP</dt><dd>{selected.sourceIp}</dd></div><div><dt>Region</dt><dd>{selected.region}</dd></div><div><dt>Service</dt><dd>{selected.service}</dd></div></dl></div><div className="drawer-section raw-section"><h3>CloudTrail record</h3><pre>{JSON.stringify(selected.raw, null, 2)}</pre></div></aside></div>}
     </div>
   )
 }
