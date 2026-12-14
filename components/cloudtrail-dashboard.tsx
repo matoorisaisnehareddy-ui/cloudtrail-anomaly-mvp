@@ -34,6 +34,71 @@ type EventRecord = AnalysisEvent
 
 const numberFormat = new Intl.NumberFormat('en-US')
 
+function parseCsvRecords(text: string): CloudTrailRecord[] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let insideQuotes = false
+
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index]
+    if (insideQuotes) {
+      if (character === '"' && text[index + 1] === '"') {
+        field += '"'
+        index += 1
+      } else if (character === '"') {
+        insideQuotes = false
+      } else {
+        field += character
+      }
+    } else if (character === '"' && field.length === 0) {
+      insideQuotes = true
+    } else if (character === ',') {
+      row.push(field)
+      field = ''
+    } else if (character === '\n' || character === '\r') {
+      if (character === '\r' && text[index + 1] === '\n') index += 1
+      row.push(field)
+      if (row.some((value) => value.trim())) rows.push(row)
+      row = []
+      field = ''
+    } else {
+      field += character
+    }
+  }
+
+  if (insideQuotes) throw new Error('This CSV has an unclosed quoted field.')
+  row.push(field)
+  if (row.some((value) => value.trim())) rows.push(row)
+  if (rows.length < 2) throw new Error('No CloudTrail records found in this CSV.')
+
+  const headers = rows[0].map((header, index) => (index === 0 ? header.replace(/^\uFEFF/, '') : header).trim())
+  const aliases: Record<string, string> = {
+    eventtime: 'eventTime', event_time: 'eventTime', timestamp: 'eventTime',
+    eventname: 'eventName', event_name: 'eventName', event: 'eventName',
+    eventsource: 'eventSource', event_source: 'eventSource', service: 'eventSource',
+    awsregion: 'awsRegion', aws_region: 'awsRegion', region: 'awsRegion',
+    sourceipaddress: 'sourceIPAddress', source_ip_address: 'sourceIPAddress', sourceip: 'sourceIPAddress', source_ip: 'sourceIPAddress',
+    useridentity_username: 'userIdentity_userName', user: 'userIdentity_userName', username: 'userIdentity_userName',
+    errorcode: 'errorCode', error_code: 'errorCode',
+  }
+
+  return rows.slice(1).map((values, rowIndex) => {
+    const columns = Object.fromEntries(headers.map((header, index) => [header, values[index] ?? '']))
+    const record: Record<string, unknown> = {}
+    for (const [header, value] of Object.entries(columns)) {
+      const key = aliases[header.toLowerCase()] ?? header
+      if (key !== 'userIdentity_userName') record[key] = value || undefined
+    }
+    const userName = columns.userIdentity_userName ?? columns.user ?? columns.username
+    if (userName) record.userIdentity = { userName }
+    if (!String(record.eventName ?? '').trim()) {
+      throw new Error(`CSV row ${rowIndex + 2} is missing an event name. Check that the first row contains column headers.`)
+    }
+    return record as CloudTrailRecord
+  })
+}
+
 function RiskPill({ risk }: { risk: EventRecord['risk'] }) {
   return <span className={`risk-pill risk-${risk.toLowerCase()}`}><span />{risk}</span>
 }
@@ -89,7 +154,10 @@ export function CloudtrailDashboard({
     try {
       const text = await file.text()
       let records: CloudTrailRecord[]
-      if (file.name.toLowerCase().endsWith('.jsonl') || file.name.toLowerCase().endsWith('.ndjson')) {
+      const fileName = file.name.toLowerCase()
+      if (fileName.endsWith('.csv')) {
+        records = parseCsvRecords(text)
+      } else if (fileName.endsWith('.jsonl') || fileName.endsWith('.ndjson')) {
         records = text.split(/\r?\n/).filter((line) => line.trim().length > 0).map((line) => JSON.parse(line))
       } else {
         const parsed = JSON.parse(text)
@@ -192,7 +260,7 @@ export function CloudtrailDashboard({
         <div className="page-wrap">
           <section className="page-heading">
             <div><div className="eyebrow"><span className="eyebrow-dot" /> CLOUD SECURITY / DETECTION</div><h1>Threat overview</h1><p>Find unusual behavior across your AWS CloudTrail activity.</p></div>
-            <div className="heading-actions"><button className="button button-secondary" onClick={exportCsv}><ArrowDownToLine size={16} /> Export report</button><button className="button button-primary" onClick={() => fileRef.current?.click()} disabled={isAnalyzing} aria-busy={isAnalyzing}><Upload size={16} /> {isAnalyzing ? 'Training VAE…' : 'Analyze logs'}</button><input ref={fileRef} type="file" accept=".json,.jsonl,.ndjson,application/json" hidden disabled={isAnalyzing} onChange={(event) => importFile(event.target.files?.[0])} /></div>
+            <div className="heading-actions"><button className="button button-secondary" onClick={exportCsv}><ArrowDownToLine size={16} /> Export report</button><button className="button button-primary" onClick={() => fileRef.current?.click()} disabled={isAnalyzing} aria-busy={isAnalyzing}><Upload size={16} /> {isAnalyzing ? 'Training VAE…' : 'Analyze logs'}</button><input ref={fileRef} type="file" accept=".json,.jsonl,.ndjson,.csv,application/json,text/csv" hidden disabled={isAnalyzing} onChange={(event) => importFile(event.target.files?.[0])} /></div>
           </section>
 
           {notice && <div className="notice" role="status"><span>{notice}</span><button onClick={() => setNotice('')} aria-label="Dismiss notification"><X size={15} /></button></div>}
@@ -272,7 +340,7 @@ export function CloudtrailDashboard({
         </div>
       </main>
 
-      {isDragging && <div className="drop-overlay" onDragOver={(event) => event.preventDefault()} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); void importFile(event.dataTransfer.files[0]) }}><div><Upload size={24} /><strong>Drop a CloudTrail log file</strong><span>JSON or JSONL · up to 5 MB</span></div></div>}
+      {isDragging && <div className="drop-overlay" onDragOver={(event) => event.preventDefault()} onDragLeave={() => setIsDragging(false)} onDrop={(event) => { event.preventDefault(); setIsDragging(false); void importFile(event.dataTransfer.files[0]) }}><div><Upload size={24} /><strong>Drop a CloudTrail log file</strong><span>CSV, JSON, or JSONL · up to 5 MB</span></div></div>}
 
       {selected && <div className="detail-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelected(null) }}><aside className="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="detail-title"><div className="drawer-header"><div><span className="eyebrow">EVENT INVESTIGATION</span><h2 id="detail-title">{selected.event}</h2></div><button className="icon-button" onClick={() => setSelected(null)} aria-label="Close event details"><X size={17} /></button></div><RiskPill risk={selected.risk} /><div className="drawer-score"><span>Combined risk score</span><strong>{selected.score}<small>/100</small></strong><div className="score-track"><span className={`score-fill score-${selected.risk.toLowerCase()}`} style={{ width: `${selected.score}%` }} /></div><span className="drawer-score-detail">VAE anomaly contribution</span><strong className="drawer-score-secondary">{selected.anomalyScore}<small>/70</small></strong><span className="drawer-score-detail">Reconstruction error</span><strong className="drawer-score-secondary">{selected.reconstructionError.toFixed(4)}</strong></div><div className="drawer-section"><h3>Why this was flagged</h3><ul>{selected.reasons.map((reason) => <li key={reason}><span className="reason-bullet" />{reason}</li>)}</ul></div><div className="drawer-section"><h3>Event context</h3><dl><div><dt>Principal</dt><dd>{selected.actor}</dd></div><div><dt>Time (UTC)</dt><dd>{formatTime(selected.time)}</dd></div><div><dt>Source IP</dt><dd>{selected.sourceIp}</dd></div><div><dt>Region</dt><dd>{selected.region}</dd></div><div><dt>Service</dt><dd>{selected.service}</dd></div></dl></div><div className="drawer-section raw-section"><h3>CloudTrail record</h3><pre>{JSON.stringify(selected.raw, null, 2)}</pre></div></aside></div>}
     </div>
