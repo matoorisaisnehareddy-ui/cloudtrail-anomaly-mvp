@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { AnalysisEvent, AnalysisResult, CloudTrailRecord } from '@/lib/cloudtrail-analysis'
 import { LiveIngestionPanel } from '@/components/live-ingestion-panel'
+import { createClient } from '@/lib/supabase/client'
 import {
   Activity,
   AlertOctagon,
@@ -37,11 +38,23 @@ function RiskPill({ risk }: { risk: EventRecord['risk'] }) {
   return <span className={`risk-pill risk-${risk.toLowerCase()}`}><span />{risk}</span>
 }
 
-export function CloudtrailDashboard({ initialAnalysis }: { initialAnalysis: AnalysisResult }) {
+export function CloudtrailDashboard({
+  initialAnalysis,
+  initialDatasetName = 'Illustrative CloudTrail dataset',
+  initialIsDemo = true,
+  signedIn = false,
+  userEmail = '',
+}: {
+  initialAnalysis: AnalysisResult
+  initialDatasetName?: string
+  initialIsDemo?: boolean
+  signedIn?: boolean
+  userEmail?: string
+}) {
   const [events, setEvents] = useState<AnalysisEvent[]>(initialAnalysis.events)
   const [model, setModel] = useState(initialAnalysis.model)
-  const [datasetName, setDatasetName] = useState('Illustrative CloudTrail dataset')
-  const [isDemo, setIsDemo] = useState(true)
+  const [datasetName, setDatasetName] = useState(initialDatasetName)
+  const [isDemo, setIsDemo] = useState(initialIsDemo)
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [reviewedAlerts, setReviewedAlerts] = useState<string[]>([])
   const [query, setQuery] = useState('')
@@ -85,18 +98,19 @@ export function CloudtrailDashboard({ initialAnalysis }: { initialAnalysis: Anal
       const response = await fetch('/api/analyze', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ records }),
+        body: JSON.stringify({ records, datasetName: file.name }),
       })
       const result = await response.json()
       if (!response.ok) throw new Error(result.error || 'Could not analyze this file')
-      const analysis = result as AnalysisResult
+      const analysis = result as AnalysisResult & { persistence?: { saved: boolean; message: string } }
       setEvents(analysis.events)
       setModel(analysis.model)
       setDatasetName(file.name)
       setIsDemo(false)
       setReviewedAlerts([])
       setSelected(null)
-      setNotice(`Trained the VAE on ${numberFormat.format(analysis.model.trainingRows)} baseline events and analyzed ${numberFormat.format(analysis.events.length)} records from ${file.name}.`)
+      const savedMessage = analysis.persistence?.message ?? 'Analysis completed.'
+      setNotice(`Trained the VAE on ${numberFormat.format(analysis.model.trainingRows)} baseline events and analyzed ${numberFormat.format(analysis.events.length)} records from ${file.name}. ${savedMessage}`)
       window.setTimeout(() => setNotice(''), 7000)
     } catch (error) {
       setNotice(error instanceof Error ? error.message : 'Could not parse this file')
@@ -158,10 +172,10 @@ export function CloudtrailDashboard({ initialAnalysis }: { initialAnalysis: Anal
           <a className="nav-item" href="#events"><Activity size={17} /><span>Event explorer</span><span className="nav-count">{events.length}</span></a>
           <a className="nav-item" href="#alerts"><Bell size={17} /><span>Alerts</span>{counts.high > 0 && <span className="nav-count nav-alert-count">{counts.high}</span>}</a>
           <a className="nav-item" href="#model"><Layers3 size={17} /><span>Detection model</span></a>
-          <a className="nav-item" href="#live-ingestion"><Cloud size={17} /><span>Live ingestion</span><span className="nav-count">Setup</span></a>
+          <a className="nav-item" href="#live-ingestion"><Cloud size={17} /><span>Data pipeline</span><span className="nav-count">Setup</span></a>
         </nav>
         <div className="sidebar-bottom">
-          <div className="data-source"><div className="source-icon"><Cloud size={16} /></div><div><strong>CloudTrail</strong><span>{isDemo ? 'Sample data' : 'File analyzed'}</span></div><span className="source-status source-offline" /></div>
+          <div className="data-source"><div className="source-icon"><Cloud size={16} /></div><div><strong>CloudTrail</strong><span>{isDemo ? 'Sample data' : signedIn ? 'Saved analysis' : 'File analyzed'}</span></div><span className="source-status source-offline" /></div>
           <div className="sidebar-foot"><span><span className={`online-dot ${counts.high ? 'status-alert' : ''}`} /> {counts.high ? 'Triage required' : 'All systems normal'}</span><CircleHelp size={15} /></div>
           <div className="profile"><div className="profile-avatar">SA</div><div><strong>Security analyst</strong><span>Analyst workspace</span></div><MoreHorizontal size={17} /></div>
         </div>
@@ -170,7 +184,7 @@ export function CloudtrailDashboard({ initialAnalysis }: { initialAnalysis: Anal
       <main className="main-content" id="overview">
         <header className="topbar">
           <div className="breadcrumbs"><span>Security</span><ChevronRight size={14} /><strong>Overview</strong></div>
-          <div className="top-actions"><div className="live-state"><span className="online-dot" /> {isAnalyzing ? 'Training VAE' : 'VAE baseline ready'}</div><a className="icon-button" href="#alerts" aria-label="Open alert queue"><Bell size={17} />{counts.high > 0 && <i />}</a><div className="top-avatar">SA</div></div>
+          <div className="top-actions"><div className="live-state"><span className="online-dot" /> {isAnalyzing ? 'Training VAE' : 'VAE baseline ready'}</div><a className="icon-button" href="#alerts" aria-label="Open alert queue"><Bell size={17} />{counts.high > 0 && <i />}</a>{signedIn ? <button className="account-action" onClick={async () => { await createClient().auth.signOut(); window.location.reload() }} title={userEmail}>Sign out</button> : <a className="account-action" href="/login">Sign in to save</a>}<div className="top-avatar">{signedIn ? userEmail.slice(0, 1).toUpperCase() || 'A' : 'SA'}</div></div>
         </header>
 
         <div className="page-wrap">
